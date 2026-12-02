@@ -1,0 +1,104 @@
+# Devlander URP Toon Shader: cel shading and outlines for Unity URP
+
+A cel shader for Unity's Universal Render Pipeline (URP) with ink outlines: hard two-tone lighting with a per-material shade color, hard-edged cast shadows, a rim band, an optional toon specular, and inverted-hull outlines that keep the same on-screen width at any resolution. It includes a smooth-normal bake, so outlines stay unbroken on flat-shaded, hard-edged and skinned meshes.
+
+## What it does
+
+Lit shaders shade with gradients. Anime and comic looks need the opposite: one crisp edge between light and shade, a shade tone chosen per material (warm for skin, cool for cloth) rather than gray, and a dark ink line around the silhouette. This package does that in one URP shader, `Devlander/Toon`, that stays SRP Batcher compatible and cheap enough for handheld and mobile targets.
+
+The usual inverted-hull outline tears open wherever a mesh has hard edges, because each copy of a split vertex is pushed along a different normal. `ToonOutlineNormals` bakes one smoothed direction per position into a spare UV channel. It stores the direction in each vertex's own tangent frame, so it bends with skinning and blend shapes.
+
+## Features
+
+- **Two-tone cel lighting** from the main light, with a narrow anti-aliased edge you can widen or move (`_ShadeThreshold`, `_ShadeSoftness`).
+- **Per-material shade color** that multiplies the base color on the shade side.
+- **Hard cast shadows**: URP's soft shadow sampling is cut to the same crisp edge, so shadows land as flat shapes without jaggies.
+- **Flat ambient fill** from the ambient probe's constant band, so the shade side stays one color.
+- **Rim band** and **toon specular** (one hard highlight shape, for hair or eyes), both optional.
+- **Ink outlines** with a constant on-screen width (pixels on a 1080-line screen), tinted from the base color. Width 0 turns the outline pass off per material.
+- **Smooth outline normals** for flat-shaded, hard-edged and skinned meshes (`ToonOutlineNormals`).
+- Forward, Forward+ and Deferred (drawn forward-only), additional lights, SRP Batcher, GPU instancing, LOD cross-fade, fog, shadow caster, depth and depth-normals passes.
+- Property names match URP Lit (`_BaseMap`, `_BaseColor`, `_Cutoff`, `_EmissionColor`, `_Cull`), so converted materials and `MaterialPropertyBlock` tints keep working.
+
+## Installation
+
+The package isn't published to a registry yet. Copy `com.devlander.urp-toon` into your project's `Packages/` folder (an embedded package), or add it by Git URL once it has its own repository.
+
+It needs URP 17.5 (Unity 6.5). The shader uses URP's cluster light loop (`_CLUSTER_LIGHT_LOOP`), which older URP versions name differently.
+
+## Quick start
+
+1. Create a material on **Devlander/Toon** and set its Base Map and Base Color.
+2. Pick a Shade Color: try `(0.86, 0.6, 0.58)` for skin and `(0.7, 0.66, 0.84)` for cloth.
+3. Set Outline Width (pixels on a 1080p screen). 1.5 to 2.5 suits characters.
+4. For flat-shaded or hard-edged models, bake outline normals on import:
+
+```csharp
+using Devlander.UrpToon;
+using UnityEditor;
+using UnityEngine;
+
+sealed class ToonModelImport : AssetPostprocessor
+{
+    void OnPostprocessModel(GameObject root)
+    {
+        if (assetPath.StartsWith("Assets/Characters/")) ToonOutlineNormals.BakeAll(root);
+    }
+}
+```
+
+5. Light the scene with one directional light and a flat ambient color (Lighting > Environment > Source: Color).
+
+To set materials from code, use `ToonMaterial.Apply`:
+
+```csharp
+ToonStyle skin = ToonStyle.Default;
+skin.shadeColor = new Color(0.86f, 0.6f, 0.58f);
+skin.outlineWidth = 1.6f;
+ToonMaterial.Apply(material, skin);
+```
+
+## Common use cases
+
+- **Fighting and action games** with an orbiting camera. Keep the key light at a fixed angle to the camera, so shade edges don't sweep across characters as the camera turns.
+- **Low-poly or faceted models.** Import with smoothed normals, or keep the facets for the shading and still get a clean outline from the bake.
+- **Mobile and handheld.** There's one lit pass plus one outline pass per inked material, with no screen-space effects. Turn off the outline (width 0) on small parts and props.
+
+## API reference
+
+| Member | What it does |
+| --- | --- |
+| `ToonMaterial.ShaderName` | `"Devlander/Toon"`. |
+| `ToonMaterial.FindShader()` | The shader. Throws if it's missing, so build steps can't fall back to another look without you noticing. |
+| `ToonMaterial.Apply(material, style)` | Writes a `ToonStyle` to a material and turns the outline pass on or off to match its width. |
+| `ToonMaterial.SetOutlineWidth(material, pixels)` | Sets the outline width. 0 also turns off the outline pass (LightMode `SRPDefaultUnlit`). |
+| `ToonMaterial.IsToon(material)` | Whether a material uses the shader. |
+| `ToonStyle` | A serializable look: shade color, threshold and softness, cast-shadow strength, ambient fill, rim, specular, outline color, width and base-color tint. `ToonStyle.Default` matches the shader's defaults. |
+| `ToonOutlineNormals.BakeAll(root)` | Bakes every distinct mesh under a GameObject (MeshFilter and SkinnedMeshRenderer). Returns how many it baked. |
+| `ToonOutlineNormals.Bake(mesh)` | Bakes one mesh into UV channel 7. Computes tangents if the mesh has none. Returns false without normals, or without UVs when tangents are needed. |
+
+Shader properties: `_BaseMap`, `_BaseColor`, `_ShadeColor`, `_ShadeThreshold`, `_ShadeSoftness`, `_ReceiveShadowStrength`, `_AmbientStrength`, `_RimColor` (alpha is strength), `_RimThreshold`, `_RimSoftness`, `_RimShadeStrength`, `_SpecularColor`, `_SpecularThreshold`, `_SpecularSoftness`, `_OutlineColor`, `_OutlineWidth`, `_OutlineBaseColorMix`, `_OutlineDepthOffset`, `_EmissionColor`, `_AlphaClip` and `_Cutoff`, `_Cull`.
+
+## Compatibility
+
+- Unity 6.5 (6000.5.4f1) with URP 17.5.0: tested.
+- Forward, Forward+ and Deferred rendering paths. In Deferred, the shader draws in the forward-only pass, like URP Complex Lit.
+- Not supported: screen-space ambient occlusion (the shader ignores it on purpose), lightmaps, light cookies, normal maps.
+- The bake uses UV channel 7. Meshes that already use it for something else will lose that data.
+
+## Troubleshooting
+
+- **The outline has gaps at hard edges.** The mesh wasn't baked. Call `ToonOutlineNormals.Bake` on it, and make sure the import keeps tangents (Calculate Mikk).
+- **The outline shows through the surface in tight creases.** Raise `_OutlineDepthOffset` a little (in metres), or lower the width.
+- **The shade edge is jagged across polygons.** The mesh is flat-shaded. Import its normals with Calculate and a smoothing angle (60 to 80 degrees), or smooth them in your DCC tool.
+- **Shadows look stepped or noisy.** Turn on soft shadows in the URP asset. The shader cuts the soft edge into a crisp one.
+- **Everything is too dark or flat.** The shader adds the ambient probe's flat color times `_AmbientStrength`. Set the scene's environment lighting to a color, or raise the main light's intensity.
+- **`Shader.Find("Devlander/Toon")` returns null in a player build.** Nothing in the build references the shader. Reference a material that uses it, or add the shader to Always Included Shaders.
+
+## Contributing
+
+Report bugs and request features in the Devlander Software organization's issue tracker for this package. Changes need a passing EditMode run of `Devlander.UrpToon.Editor.Tests` and a before-and-after render.
+
+## License
+
+Not yet published. A license will be chosen before the package goes public.
