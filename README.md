@@ -22,7 +22,25 @@ The usual inverted-hull outline tears open wherever a mesh has hard edges, becau
 
 ## Installation
 
-The package isn't published to a registry yet. Copy `com.devlander.urp-toon` into your project's `Packages/` folder (an embedded package), or add it by Git URL once it has its own repository.
+Add the package to `Packages/manifest.json` by Git URL, pinned to a release tag:
+
+```json
+{
+  "dependencies": {
+    "com.devlander.urp-toon": "https://github.com/Devlander-Software/urp-toon-shader.git#v0.1.0"
+  }
+}
+```
+
+Or open **Window > Package Manager**, choose **+ > Install package from git URL**, and enter `https://github.com/Devlander-Software/urp-toon-shader.git#v0.1.0`. Releases are listed under the repository's tags and in `CHANGELOG.md`.
+
+The repository is private, so Git has to be able to sign in to GitHub wherever Unity resolves packages. On a workstation with the GitHub CLI, `gh auth setup-git` does that. In CI, give the Unity step a token that can read this repository (GameCI's `gitPrivateToken` input, for example).
+
+To run the package's tests in your project, add it to `testables` in the same manifest:
+
+```json
+"testables": ["com.devlander.urp-toon"]
+```
 
 It needs URP 17.5 (Unity 6.5). The shader uses URP's cluster light loop (`_CLUSTER_LIGHT_LOOP`), which older URP versions name differently.
 
@@ -97,8 +115,12 @@ Shader properties: `_BaseMap`, `_BaseColor`, `_ShadeColor`, `_ShadeThreshold`, `
 
 ## Contributing
 
-Report bugs and request features in the Devlander Software organization's issue tracker for this package. Changes need a passing EditMode run of `Devlander.UrpToon.Editor.Tests` and a before-and-after render.
+Report bugs and request features in this repository's [issues](https://github.com/Devlander-Software/urp-toon-shader/issues).
+
+1. Run the EditMode tests (`Devlander.UrpToon.Editor.Tests`) with `TestProject~/run-tests.sh`. The script builds a throwaway URP host project outside the package and prints a summary.
+2. Attach a before-and-after render for any change to how the shader looks.
+3. Keep public API changes backward compatible where you can, update this README and `CHANGELOG.md`, and follow Semantic Versioning. A release is a `vX.Y.Z` tag on `main` that matches `version` in `package.json`.
 
 ## License
 
-Not yet published. A license will be chosen before the package goes public.
+MIT. See [LICENSE.md](LICENSE.md).

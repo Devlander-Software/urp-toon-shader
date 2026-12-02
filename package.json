@@ -4,6 +4,10 @@
   "displayName": "Devlander URP Toon Shader",
   "description": "Cel shading with ink outlines for Unity's Universal Render Pipeline (URP). Two-tone lighting with a per-material shade color, hard-edged cast shadows, flat ambient, a rim band and an optional toon specular, plus inverted-hull outlines with a constant on-screen width. Includes a smooth-normal bake so flat-shaded, hard-edged and skinned meshes keep unbroken outlines. SRP Batcher, Forward, Forward+ and Deferred, LOD cross-fade and fog.",
   "unity": "6000.5",
+  "license": "MIT",
+  "documentationUrl": "https://github.com/Devlander-Software/urp-toon-shader#readme",
+  "changelogUrl": "https://github.com/Devlander-Software/urp-toon-shader/blob/main/CHANGELOG.md",
+  "licensesUrl": "https://github.com/Devlander-Software/urp-toon-shader/blob/main/LICENSE.md",
   "keywords": [
     "toon shader",
     "cel shading",

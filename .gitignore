@@ -1,0 +1,8 @@
+.DS_Store
+**/.DS_Store
+*.csproj
+*.sln
+.vs/
+.idea/
+*.user
+*.userprefs

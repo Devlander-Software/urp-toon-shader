@@ -1,0 +1,10 @@
+{
+  "dependencies": {
+    "com.devlander.urp-toon": "file:@PACKAGE@",
+    "com.unity.render-pipelines.universal": "17.5.0",
+    "com.unity.test-framework": "1.7.0"
+  },
+  "testables": [
+    "com.devlander.urp-toon"
+  ]
+}
