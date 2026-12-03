@@ -25,6 +25,21 @@ Shader "Devlander/Toon"
         _ReceiveShadowStrength ("Cast Shadow Strength", Range(0, 1)) = 1
         _AmbientStrength ("Ambient Fill", Range(0, 1)) = 0.2
 
+        [Header(Light Steps)]
+        [IntRange] _ShadeSteps ("Light Steps (1 is two-tone)", Range(1, 3)) = 1
+        _ShadeStepSpacing ("Step Spacing (half-Lambert)", Range(0.02, 0.5)) = 0.25
+        [IntRange] _AdditionalLightSteps ("Additional Light Rings (0 is smooth falloff)", Range(0, 6)) = 0
+
+        [Header(Readable Dark)]
+        _ShadeFloor ("Shade Floor (minimum light in shade, 0 is off)", Range(0, 1)) = 0
+        _LitFloor ("Lit Floor (minimum light in light, 0 is off)", Range(0, 1.5)) = 0
+
+        [Header(Halftone)]
+        [Toggle(_TOON_HALFTONE)] _Halftone ("Halftone Dots In Shade", Float) = 0
+        _HalftoneStrength ("Halftone Strength", Range(0, 1)) = 0.35
+        _HalftoneDensity ("Halftone Dots Per Screen Height", Range(40, 400)) = 170
+        _HalftoneColor ("Halftone Ink", Color) = (0.22, 0.19, 0.18, 1)
+
         [Header(Rim Light)]
         _RimColor ("Rim Color (alpha is strength)", Color) = (1, 1, 1, 0)
         _RimThreshold ("Rim Threshold", Range(0, 1)) = 0.72
@@ -76,6 +91,7 @@ Shader "Devlander/Toon"
             #pragma fragment ToonForwardFragment
 
             #pragma shader_feature_local _ALPHATEST_ON
+            #pragma shader_feature_local_fragment _TOON_HALFTONE
 
             #pragma multi_compile _ _MAIN_LIGHT_SHADOWS _MAIN_LIGHT_SHADOWS_CASCADE _MAIN_LIGHT_SHADOWS_SCREEN
             #pragma multi_compile _ _ADDITIONAL_LIGHTS
