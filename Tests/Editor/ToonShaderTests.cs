@@ -80,6 +80,83 @@ namespace Devlander.UrpToon.Tests
             }
         }
 
+        [Test]
+        public void DefaultStyle_KeepsTheComicControlsOff()
+        {
+            var material = new Material(ToonMaterial.FindShader());
+            try
+            {
+                ToonMaterial.Apply(material, ToonStyle.Default);
+                Assert.AreEqual(1f, material.GetFloat(ToonMaterial.ShadeSteps), "one step is the two-tone look");
+                Assert.AreEqual(0f, material.GetFloat(ToonMaterial.AdditionalLightSteps));
+                Assert.AreEqual(0f, material.GetFloat(ToonMaterial.ShadeFloor));
+                Assert.AreEqual(0f, material.GetFloat(ToonMaterial.LitFloor));
+                Assert.IsFalse(material.IsKeywordEnabled(ToonMaterial.HalftoneKeyword));
+            }
+            finally
+            {
+                Object.DestroyImmediate(material);
+            }
+        }
+
+        [Test]
+        public void Apply_WritesStepsFloorsAndHalftone_AndZeroStrengthTurnsHalftoneOff()
+        {
+            var material = new Material(ToonMaterial.FindShader());
+            try
+            {
+                ToonStyle style = ToonStyle.Default;
+                style.shadeSteps = 3;
+                style.additionalLightSteps = 9;
+                style.shadeFloor = 0.3f;
+                style.litFloor = 0.8f;
+                style.halftoneStrength = 0.4f;
+                style.halftoneColor = new Color(0.2f, 0.1f, 0.1f);
+                ToonMaterial.Apply(material, style);
+
+                Assert.AreEqual(3f, material.GetFloat(ToonMaterial.ShadeSteps));
+                Assert.AreEqual(6f, material.GetFloat(ToonMaterial.AdditionalLightSteps), "rings clamp to the shader's range");
+                Assert.AreEqual(0.3f, material.GetFloat(ToonMaterial.ShadeFloor), 1e-6f);
+                Assert.AreEqual(0.8f, material.GetFloat(ToonMaterial.LitFloor), 1e-6f);
+                Assert.AreEqual(0.4f, material.GetFloat(ToonMaterial.HalftoneStrength), 1e-6f);
+                AssertColor(style.halftoneColor, material.GetColor(ToonMaterial.HalftoneColor));
+                Assert.IsTrue(material.IsKeywordEnabled(ToonMaterial.HalftoneKeyword));
+
+                ToonMaterial.SetHalftone(material, 0f);
+                Assert.IsFalse(material.IsKeywordEnabled(ToonMaterial.HalftoneKeyword));
+                Assert.AreEqual(0f, material.GetFloat(ToonMaterial.Halftone));
+            }
+            finally
+            {
+                Object.DestroyImmediate(material);
+            }
+        }
+
+        // The default-variant compile above never sees the halftone block. Compile the lit pass with it on.
+        [Test]
+        public void HalftoneVariant_CompilesWithoutErrors()
+        {
+            Shader shader = ToonMaterial.FindShader();
+            var material = new Material(shader);
+            try
+            {
+                ToonStyle style = ToonStyle.Default;
+                style.shadeSteps = 2;
+                style.additionalLightSteps = 3;
+                style.halftoneStrength = 0.35f;
+                ToonMaterial.Apply(material, style);
+                ShaderUtil.CompilePass(material, 0, true);
+                ShaderMessage[] errors = ShaderUtil.GetShaderMessages(shader)
+                    .Where(message => message.severity == ShaderCompilerMessageSeverity.Error)
+                    .ToArray();
+                Assert.IsEmpty(errors, string.Join("\n", errors.Select(e => $"{e.file}:{e.line} {e.message}")));
+            }
+            finally
+            {
+                Object.DestroyImmediate(material);
+            }
+        }
+
         static void AssertColor(Color expected, Color actual)
         {
             Assert.AreEqual(expected.r, actual.r, 1e-4f, $"red of {actual}");

@@ -1,6 +1,8 @@
 // Devlander URP Toon: the lit pass. The main light is cut into two tones (light and shade) with a narrow
 // anti-aliased edge, cast shadows arrive with the same hard edge, and the shade side takes the material's
 // shade colour instead of going grey. Ambient is a flat fill, so the shade tone stays one flat colour.
+// Optional comic controls, all off by default: extra light steps between shade and light, practical lights in
+// hard rings, readable-dark floors for dim scenes, and screen-space halftone dots in the shade.
 
 #ifndef DEVLANDER_TOON_FORWARD_PASS_INCLUDED
 #define DEVLANDER_TOON_FORWARD_PASS_INCLUDED
@@ -38,18 +40,61 @@ half ToonStep(half value, half threshold, half softness)
     return smoothstep(threshold - softness, threshold + softness, value);
 }
 
+// One to three hard steps from shade (0) to full light (1). One step is the classic two-tone.
+half ToonSteps(half halfLambert)
+{
+    half lit = ToonStep(halfLambert, _ShadeThreshold, _ShadeSoftness);
+    UNITY_BRANCH if (_ShadeSteps > 1.5h)
+    {
+        lit += ToonStep(halfLambert, _ShadeThreshold + _ShadeStepSpacing, _ShadeSoftness);
+        if (_ShadeSteps > 2.5h)
+            lit += ToonStep(halfLambert, _ShadeThreshold + 2.0h * _ShadeStepSpacing, _ShadeSoftness);
+        lit /= _ShadeSteps;
+    }
+    return lit;
+}
+
 // How lit a point is by one light: 0 in shade, 1 in light. Cast shadows use the same hard edge as the terminator.
 half ToonLightAmount(half3 normalWS, Light light)
 {
     half halfLambert = dot(normalWS, light.direction) * 0.5h + 0.5h;
-    half lit = ToonStep(halfLambert, _ShadeThreshold, _ShadeSoftness);
+    half lit = ToonSteps(halfLambert);
     half shadow = lerp(1.0h, ToonStep(light.shadowAttenuation, 0.5h, 0.15h), _ReceiveShadowStrength);
     return lit * shadow;
 }
 
-half3 ToonAdditionalLight(half3 albedo, half3 normalWS, Light light)
+// Light from one additional light. With rings on, its falloff arrives in hard bands instead of a gradient.
+half3 ToonAdditionalLight(half3 normalWS, Light light)
 {
-    return albedo * light.color * (ToonLightAmount(normalWS, light) * light.distanceAttenuation);
+    half amount = ToonLightAmount(normalWS, light) * light.distanceAttenuation;
+    UNITY_BRANCH if (_AdditionalLightSteps > 0.5h)
+    {
+        half x = saturate(amount) * _AdditionalLightSteps;
+        half edge = smoothstep(1.0h - 2.0h * _ShadeSoftness, 1.0h, frac(x));
+        amount = (floor(x) + edge) / _AdditionalLightSteps;
+    }
+    return light.color * amount;
+}
+
+// Screen-space dots on a 45-degree grid, larger where the shade is deeper. 1 on a dot, 0 between dots.
+half ToonHalftone(float4 positionCS, half shade)
+{
+    float2 p = positionCS.xy / max(_ScreenParams.y, 1.0) * _HalftoneDensity;
+    p = float2(p.x + p.y, p.y - p.x) * 0.70710678;
+    half dist = length(frac(p) - 0.5);
+    half radius = sqrt(saturate(shade)) * 0.55h;
+    half aa = max(fwidth(dist), 1e-3h);
+    return 1.0h - smoothstep(radius - aa, radius + aa, dist);
+}
+
+// Bloom turns a single NaN or half-float overflow into a black frame. The colour leaves finite and under 64.
+// A bit test is used because fast-math compilers (Metal) may drop isnan().
+half3 ToonSafeOutput(float3 color)
+{
+    uint3 bits = asuint(color) & 0x7fffffffu;
+    bool3 bad = bits >= 0x7f800000u;
+    color = float3(bad.x ? 0.0 : color.x, bad.y ? 0.0 : color.y, bad.z ? 0.0 : color.z);
+    return (half3)clamp(color, 0.0, 64.0);
 }
 
 Varyings ToonForwardVertex(Attributes input)
@@ -100,10 +145,10 @@ half4 ToonForwardFragment(Varyings input) : SV_Target
     half lit = ToonLightAmount(normalWS, mainLight) * mainLight.distanceAttenuation;
 
     // Two tones: the base colour in light, the base colour times the shade colour in shade, both lit by the light's colour.
-    half3 color = albedo.rgb * lerp(_ShadeColor.rgb, half3(1.0h, 1.0h, 1.0h), lit) * mainLight.color;
+    half3 light = lerp(_ShadeColor.rgb, half3(1.0h, 1.0h, 1.0h), lit) * mainLight.color;
 
     // Flat ambient fill: the ambient probe's constant band, the same on every side.
-    color += albedo.rgb * SampleSH(half3(0.0h, 0.0h, 0.0h)) * _AmbientStrength;
+    light += SampleSH(half3(0.0h, 0.0h, 0.0h)) * _AmbientStrength;
 
 #if defined(_ADDITIONAL_LIGHTS)
     InputData inputData = (InputData)0;
@@ -115,14 +160,23 @@ half4 ToonForwardFragment(Varyings input) : SV_Target
     [loop] for (uint directionalIndex = 0; directionalIndex < min(URP_FP_DIRECTIONAL_LIGHTS_COUNT, MAX_VISIBLE_LIGHTS); directionalIndex++)
     {
         Light directional = GetAdditionalLight(directionalIndex, positionWS, half4(1, 1, 1, 1));
-        color += ToonAdditionalLight(albedo.rgb, normalWS, directional);
+        light += ToonAdditionalLight(normalWS, directional);
     }
     #endif
 
     LIGHT_LOOP_BEGIN(pixelLightCount)
         Light additional = GetAdditionalLight(lightIndex, positionWS, half4(1, 1, 1, 1));
-        color += ToonAdditionalLight(albedo.rgb, normalWS, additional);
+        light += ToonAdditionalLight(normalWS, additional);
     LIGHT_LOOP_END
+#endif
+
+    // Readable dark: in a dim scene the shade and light tones never drop below their floors. 0 turns a floor off.
+    light = max(light, lerp(_ShadeColor.rgb * _ShadeFloor, half3(_LitFloor, _LitFloor, _LitFloor), lit));
+    half3 color = albedo.rgb * light;
+
+#if defined(_TOON_HALFTONE)
+    half shade = 1.0h - lit;
+    color = lerp(color, color * _HalftoneColor.rgb, ToonHalftone(input.positionCS, shade) * _HalftoneStrength * step(0.001h, shade));
 #endif
 
     // Rim: a hard band along the silhouette, weaker on the shade side.
@@ -137,7 +191,7 @@ half4 ToonForwardFragment(Varyings input) : SV_Target
 
     color += _EmissionColor.rgb;
     color = MixFog(color, input.fogFactor);
-    return half4(color, 1.0h);
+    return half4(ToonSafeOutput(color), 1.0h);
 }
 
 #endif

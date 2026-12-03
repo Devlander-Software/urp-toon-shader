@@ -18,6 +18,14 @@ CBUFFER_START(UnityPerMaterial)
     half _ShadeSoftness;
     half _ReceiveShadowStrength;
     half _AmbientStrength;
+    half _ShadeSteps;
+    half _ShadeStepSpacing;
+    half _AdditionalLightSteps;
+    half _ShadeFloor;
+    half _LitFloor;
+    half _HalftoneStrength;
+    half _HalftoneDensity;
+    half4 _HalftoneColor;
     half4 _RimColor;
     half _RimThreshold;
     half _RimSoftness;

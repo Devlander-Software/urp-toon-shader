@@ -22,6 +22,24 @@ namespace Devlander.UrpToon
         [Range(0f, 1f), Tooltip("Flat ambient fill added on both sides.")]
         public float ambientStrength;
 
+        [Range(1, 3), Tooltip("Hard light steps between shade and full light. 1 is the classic two-tone.")]
+        public int shadeSteps;
+        [Range(0.02f, 0.5f), Tooltip("Half-Lambert distance between steps when there is more than one.")]
+        public float shadeStepSpacing;
+        [Range(0, 6), Tooltip("Additional (point, spot) lights arrive in this many hard rings. 0 keeps the smooth falloff.")]
+        public int additionalLightSteps;
+        [Range(0f, 1f), Tooltip("Minimum light on the shade side, tinted by the shade colour. For dim scenes; 0 is off.")]
+        public float shadeFloor;
+        [Range(0f, 1.5f), Tooltip("Minimum light on the lit side. For dim scenes; 0 is off.")]
+        public float litFloor;
+
+        [Range(0f, 1f), Tooltip("Screen-space halftone dots in the shade. 0 turns the halftone variant off.")]
+        public float halftoneStrength;
+        [Range(40f, 400f), Tooltip("Halftone dots per screen height, so the dots keep their size at any resolution.")]
+        public float halftoneDensity;
+        [Tooltip("Colour the dots multiply the shade by.")]
+        public Color halftoneColor;
+
         [Tooltip("Rim band colour; alpha is its strength (0 is off).")]
         public Color rimColor;
         [Range(0f, 1f)] public float rimThreshold;
@@ -40,7 +58,10 @@ namespace Devlander.UrpToon
         [Range(0f, 1f), Tooltip("How much of the base colour the ink takes.")]
         public float outlineBaseColorMix;
 
-        /// <summary>The shader's defaults: a cool shade tone, a crisp edge, no rim or specular, a 2-pixel outline.</summary>
+        /// <summary>
+        /// The shader's defaults: a cool shade tone, a crisp two-tone edge, no rim or specular, a 2-pixel outline, and
+        /// the comic controls (extra steps, light rings, floors, halftone) off.
+        /// </summary>
         public static ToonStyle Default => new ToonStyle
         {
             shadeColor = new Color(0.72f, 0.66f, 0.84f),
@@ -48,6 +69,14 @@ namespace Devlander.UrpToon
             shadeSoftness = 0.02f,
             receiveShadowStrength = 1f,
             ambientStrength = 0.2f,
+            shadeSteps = 1,
+            shadeStepSpacing = 0.25f,
+            additionalLightSteps = 0,
+            shadeFloor = 0f,
+            litFloor = 0f,
+            halftoneStrength = 0f,
+            halftoneDensity = 170f,
+            halftoneColor = new Color(0.22f, 0.19f, 0.18f),
             rimColor = new Color(1f, 1f, 1f, 0f),
             rimThreshold = 0.72f,
             rimSoftness = 0.04f,
@@ -69,6 +98,9 @@ namespace Devlander.UrpToon
         /// <summary>LightMode of the outline pass. URP draws it with the opaque objects, after the lit pass.</summary>
         public const string OutlinePass = "SRPDefaultUnlit";
 
+        /// <summary>Keyword of the halftone variant. Materials without halftone don't pay for it.</summary>
+        public const string HalftoneKeyword = "_TOON_HALFTONE";
+
         public static readonly int BaseMap = Shader.PropertyToID("_BaseMap");
         public static readonly int BaseColor = Shader.PropertyToID("_BaseColor");
         public static readonly int ShadeColor = Shader.PropertyToID("_ShadeColor");
@@ -76,6 +108,15 @@ namespace Devlander.UrpToon
         public static readonly int ShadeSoftness = Shader.PropertyToID("_ShadeSoftness");
         public static readonly int ReceiveShadowStrength = Shader.PropertyToID("_ReceiveShadowStrength");
         public static readonly int AmbientStrength = Shader.PropertyToID("_AmbientStrength");
+        public static readonly int ShadeSteps = Shader.PropertyToID("_ShadeSteps");
+        public static readonly int ShadeStepSpacing = Shader.PropertyToID("_ShadeStepSpacing");
+        public static readonly int AdditionalLightSteps = Shader.PropertyToID("_AdditionalLightSteps");
+        public static readonly int ShadeFloor = Shader.PropertyToID("_ShadeFloor");
+        public static readonly int LitFloor = Shader.PropertyToID("_LitFloor");
+        public static readonly int Halftone = Shader.PropertyToID("_Halftone");
+        public static readonly int HalftoneStrength = Shader.PropertyToID("_HalftoneStrength");
+        public static readonly int HalftoneDensity = Shader.PropertyToID("_HalftoneDensity");
+        public static readonly int HalftoneColor = Shader.PropertyToID("_HalftoneColor");
         public static readonly int RimColor = Shader.PropertyToID("_RimColor");
         public static readonly int RimThreshold = Shader.PropertyToID("_RimThreshold");
         public static readonly int RimSoftness = Shader.PropertyToID("_RimSoftness");
@@ -111,6 +152,14 @@ namespace Devlander.UrpToon
             material.SetFloat(ShadeSoftness, style.shadeSoftness);
             material.SetFloat(ReceiveShadowStrength, style.receiveShadowStrength);
             material.SetFloat(AmbientStrength, style.ambientStrength);
+            material.SetFloat(ShadeSteps, Mathf.Clamp(style.shadeSteps, 1, 3));
+            material.SetFloat(ShadeStepSpacing, style.shadeStepSpacing);
+            material.SetFloat(AdditionalLightSteps, Mathf.Clamp(style.additionalLightSteps, 0, 6));
+            material.SetFloat(ShadeFloor, style.shadeFloor);
+            material.SetFloat(LitFloor, style.litFloor);
+            material.SetFloat(HalftoneDensity, style.halftoneDensity);
+            material.SetColor(HalftoneColor, style.halftoneColor);
+            SetHalftone(material, style.halftoneStrength);
             material.SetColor(RimColor, style.rimColor);
             material.SetFloat(RimThreshold, style.rimThreshold);
             material.SetFloat(RimSoftness, style.rimSoftness);
@@ -121,6 +170,17 @@ namespace Devlander.UrpToon
             material.SetColor(OutlineColor, style.outlineColor);
             material.SetFloat(OutlineBaseColorMix, style.outlineBaseColorMix);
             SetOutlineWidth(material, style.outlineWidth);
+        }
+
+        /// <summary>Sets the halftone strength. 0 also turns the halftone variant off.</summary>
+        public static void SetHalftone(Material material, float strength)
+        {
+            if (material == null) throw new ArgumentNullException(nameof(material));
+            float value = Mathf.Clamp01(strength);
+            material.SetFloat(HalftoneStrength, value);
+            material.SetFloat(Halftone, value > 0f ? 1f : 0f);
+            if (value > 0f) material.EnableKeyword(HalftoneKeyword);
+            else material.DisableKeyword(HalftoneKeyword);
         }
 
         /// <summary>
